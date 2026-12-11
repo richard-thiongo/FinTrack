@@ -312,7 +312,7 @@ class BudgetState {
   const BudgetState({
     this.currentWeek,
     this.pastWeeks = const <BudgetWeek>[],
-    this.hideRemainingBalance = false,
+    this.hideRemainingBalance = true,
   });
 
   final BudgetWeek? currentWeek;
@@ -347,7 +347,7 @@ class BudgetState {
       pastWeeks: rawPast
           .map((item) => BudgetWeek.fromJson(item as Map<String, dynamic>))
           .toList(),
-      hideRemainingBalance: json['hideRemainingBalance'] as bool? ?? false,
+      hideRemainingBalance: json['hideRemainingBalance'] as bool? ?? true,
     );
   }
 }

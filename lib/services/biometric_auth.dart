@@ -40,7 +40,7 @@ class BiometricAuthService {
       }
       final didAuthenticate = await _auth.authenticate(
         localizedReason: 'Scan your fingerprint to enter FinTrack',
-        biometricOnly: false,
+        biometricOnly: true,
         persistAcrossBackgrounding: true,
       );
       return didAuthenticate
