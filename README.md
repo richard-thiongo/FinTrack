@@ -31,10 +31,10 @@ An offline-first Flutter mobile application for weekly budget tracking. Register
 
 - **Animated Splash Screen (`SplashScreen`) & System Fingerprint Gate (`BiometricGateScreen`)**:
   - Opens on a black background with the centered `app_logo.png` spinning two full turns, fills the screen with `#3DCA10`, and types out **FinTrack** in the bundled offline `Calligraphic` font (`Gabriola.ttf`) with a blinking cursor.
-  - Prompts for system fingerprint / device unlock via `local_auth` before entering `/home`.
+  - Prompts the phone's native biometric system via `local_auth` before entering `/home`, using biometrics enrolled on the device rather than an app-managed fingerprint. PIN, pattern, and passcode fallback are disabled.
 - **Rolling Meter-Board Numbers (`MeterNumber`) + Odometer Audio**:
-  - `Left`, `Received`, `Spent`, and `Today` readouts animate smoothly through vertical `0–9` rolling drums (`1400ms`, `Curves.easeInOutCubic`), accompanied by synced mechanical tick audio (`assets/audio/odometer_tick.mp3` via `audioplayers`, with a mute toggle in the header).
-  - Each character of the hero **Left** amount sits in its own borderless black-opacity tile and can be blurred/unblurred via the eye icon.
+  - `Left`, `Received`, `Spent`, and `Today` readouts animate smoothly through vertical `0–9` rolling drums (`1400ms`, `Curves.easeInOutCubic`); the mechanical tick (`assets/audio/odometer_tick.mp3`) plays as animated digits cross steps. The audio pool is prepared before the UI starts so it is ready for the first tick, and the header includes a mute toggle.
+  - The hero **Left** amount is hidden by default. Tap the eye icon to reveal or hide it; the visibility choice is saved.
 - **Home Page (`WeeklyBudgetPage`)**:
   - Borderless layout over `main_bg.jpg` with a flat dark `#3DCA10`-hue opacity overlay (`AppColors.bgOverlay`).
   - Displays the hero remaining balance with privacy blur toggle, received/spent/today metrics, expandable income entries, **Today** and **Earlier** expense lists (swipe left to reveal the Delete icon and tap to confirm deletion), and a dark circular **`+`** action button on the right side.
@@ -87,7 +87,7 @@ lib/
 ├── services/
 │   ├── biometric_auth.dart            # LocalAuthentication wrapper for system fingerprint unlock
 │   ├── budget_storage.dart            # Offline JSON persistence via SharedPreferences
-│   └── odometer_audio.dart            # Low-latency tick audio pool for rolling meter digits
+│   └── odometer_audio.dart            # Preloaded tick audio pool for rolling meter digits
 ├── state/
 │   └── budget_controller.dart         # ChangeNotifier state & automatic balance recalculation
 ├── theme/
