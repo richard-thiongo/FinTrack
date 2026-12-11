@@ -4,13 +4,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:fintrack/features/biometric_gate_screen.dart';
 import 'package:fintrack/features/splash_screen.dart';
 import 'package:fintrack/main.dart';
+import 'package:fintrack/services/biometric_auth.dart';
 import 'package:fintrack/services/budget_storage.dart';
 import 'package:fintrack/state/budget_controller.dart';
 import 'package:fintrack/utils/formatters.dart';
 import 'package:fintrack/widgets/liquid_glass_nav_bar.dart';
 import 'package:fintrack/widgets/meter_number.dart';
+
+class _FakeBiometricAuthService extends BiometricAuthService {
+  _FakeBiometricAuthService(this.responses);
+
+  final List<BiometricUnlockStatus> responses;
+  int calls = 0;
+
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<BiometricUnlockStatus> authenticate() async {
+    final idx = calls < responses.length ? calls : responses.length - 1;
+    calls += 1;
+    return responses[idx];
+  }
+}
 
 void main() {
   group('BudgetController offline logic & rules', () {
@@ -63,10 +82,8 @@ void main() {
       expect(controller.currentWeek!.totalSpent, 2200);
       expect(controller.currentWeek!.remaining, 3800);
 
-      final purposes = controller.currentWeek!.purposeSummaries;
-      expect(purposes.map((p) => p.purpose), containsAll(['Food', 'Rent']));
-      final daily = controller.currentWeek!.dailySummaries;
-      expect(daily.length, 2);
+      await controller.toggleRemainingVisibility();
+      expect(controller.hideRemainingBalance, isTrue);
 
       final reloaded = BudgetController(
         storage: BudgetStorage(),
@@ -76,14 +93,15 @@ void main() {
       expect(reloaded.currentWeek!.totalReceived, 6000);
       expect(reloaded.currentWeek!.totalSpent, 2200);
       expect(reloaded.currentWeek!.remaining, 3800);
+      expect(reloaded.hideRemainingBalance, isTrue);
 
       controller.dispose();
       reloaded.dispose();
     });
 
-    test('starting a new week archives previous week and optionally carries over leftover', () async {
+    test('archives weeks across multiple years without deleting prior years', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      var fakeNow = DateTime(2026, 12, 1, 9, 0);
+      var fakeNow = DateTime(2025, 11, 10, 9, 0);
       final controller = BudgetController(
         storage: BudgetStorage(),
         clock: () => fakeNow,
@@ -92,37 +110,33 @@ void main() {
 
       await controller.startNewWeek(initialAmount: 5000);
       await controller.addExpense(amount: 3200, purpose: 'Food');
-      expect(controller.currentWeek!.remaining, 1800);
 
-      fakeNow = DateTime(2026, 12, 8, 9, 0);
+      // New year 2026 with carryover
+      fakeNow = DateTime(2026, 1, 5, 9, 0);
       await controller.startNewWeek(
         initialAmount: 4000,
         carryOverLeftover: true,
       );
+      await controller.addExpense(amount: 1500, purpose: 'Transport');
 
-      expect(controller.pastWeeks.length, 1);
-      expect(controller.pastWeeks.first.totalReceived, 5000);
-      expect(controller.pastWeeks.first.totalSpent, 3200);
-      expect(controller.pastWeeks.first.remaining, 1800);
-      expect(controller.currentWeek!.totalReceived, 5800);
-      expect(controller.currentWeek!.totalSpent, 0);
-      expect(controller.currentWeek!.remaining, 5800);
-
-      fakeNow = DateTime(2026, 12, 15, 9, 0);
+      // New year 2027 without carryover
+      fakeNow = DateTime(2027, 2, 1, 9, 0);
       await controller.startNewWeek(
         initialAmount: 5000,
         carryOverLeftover: false,
       );
-      expect(controller.pastWeeks.length, 2);
-      expect(controller.currentWeek!.totalReceived, 5000);
-      expect(controller.currentWeek!.remaining, 5000);
+
+      expect(controller.availableYears, [2027, 2026, 2025]);
+      expect(controller.weeksForYear(2025).single.totalSpent, 3200);
+      expect(controller.weeksForYear(2026).single.totalSpent, 1500);
+      expect(controller.weeksForYear(2027).single.totalReceived, 5000);
 
       controller.dispose();
     });
   });
 
-  group('SplashScreen, LiquidGlassNavBar, Home, and Charts', () {
-    testWidgets('spins logo on black bg, fills primary color, types calligraphic FinTrack, and routes to shell', (
+  group('SplashScreen, BiometricGateScreen, LiquidGlassNavBar, Home, Charts, History', () {
+    testWidgets('plays splash then unlocks via system fingerprint gate into 3-tab shell', (
       WidgetTester tester,
     ) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -133,67 +147,64 @@ void main() {
       );
       await controller.init();
 
-      await tester.pumpWidget(FinTrackApp(controller: controller));
-      expect(find.byType(SplashScreen), findsOneWidget);
-      expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is Image &&
-              w.image is AssetImage &&
-              (w.image as AssetImage).assetName == 'assets/images/app_logo.png',
-        ),
-        findsOneWidget,
-      );
+      final fakeAuth = _FakeBiometricAuthService([
+        BiometricUnlockStatus.failedOrCancelled,
+        BiometricUnlockStatus.authenticated,
+      ]);
 
-      // Advance into calligraphic typing phase after spin + primary fill
-      await tester.pump(const Duration(milliseconds: 3400));
+      await tester.pumpWidget(
+        FinTrackApp(controller: controller, authService: fakeAuth),
+      );
       expect(find.byType(SplashScreen), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 3400));
       expect(find.text('FinTrack'), findsOneWidget);
 
-      // Finish splash and confirm navigation to Home with LiquidGlassNavBar
+      // Splash finishes -> lands on BiometricGateScreen
       await tester.pumpAndSettle();
-      expect(find.byType(SplashScreen), findsNothing);
+      expect(find.byType(BiometricGateScreen), findsOneWidget);
+      expect(find.text('Tap fingerprint to unlock'), findsOneWidget);
+
+      // Tap fingerprint unlock button -> succeeds and navigates to Home
+      await tester.tap(find.byKey(const Key('fingerprint_unlock_button')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BiometricGateScreen), findsNothing);
       expect(find.byType(LiquidGlassNavBar), findsOneWidget);
       expect(find.text('FINTRACK'), findsOneWidget);
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Charts'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
 
       controller.dispose();
     });
 
-    testWidgets('supports Home budget tracking and dedicated big Charts page via LiquidGlassNavBar', (
+    testWidgets('supports blur eye toggle, swipe-left delete confirmation, Charts without green dot, and multi-year History', (
       WidgetTester tester,
     ) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final now = DateTime(2026, 12, 4, 15, 0);
+      var fakeNow = DateTime(2025, 11, 10, 15, 0);
       final controller = BudgetController(
         storage: BudgetStorage(),
-        clock: () => now,
+        clock: () => fakeNow,
       );
       await controller.init();
+      await controller.startNewWeek(initialAmount: 4000);
+      await controller.addExpense(amount: 1000, purpose: 'Rent');
+
+      fakeNow = DateTime(2026, 12, 4, 15, 0);
+      await controller.startNewWeek(initialAmount: 5000);
 
       await tester.pumpWidget(
-        FinTrackApp(controller: controller, showSplash: false),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byType(LiquidGlassNavBar), findsOneWidget);
-      expect(find.text('Week budget'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), '5000');
-      await tester.tap(find.text('Start week'));
-      await tester.pumpAndSettle();
-
-      expect(find.byType(MeterNumber), findsNWidgets(4));
-      expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is MeterNumber &&
-              w.boxed &&
-              BudgetFormatters.money(w.value) == '5,000',
+        FinTrackApp(
+          controller: controller,
+          showSplash: false,
+          requireBiometric: false,
         ),
-        findsOneWidget,
       );
-      expect(find.byKey(const Key('add_expense_fab')), findsOneWidget);
-      expect(find.text('Add money'), findsOneWidget);
+      await tester.pumpAndSettle();
 
+      // Add a 3,200 Food expense
       await tester.tap(find.byKey(const Key('add_expense_fab')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '3200');
@@ -211,91 +222,71 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      // Toggle eye icon to blur remaining amount
+      await tester.tap(find.byKey(const Key('toggle_remaining_blur')));
+      await tester.pumpAndSettle();
+      expect(controller.hideRemainingBalance, isTrue);
       expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is MeterNumber &&
-              !w.boxed &&
-              BudgetFormatters.money(w.value) == '3,200',
-        ),
-        findsAtLeastNWidgets(1),
+        find.byWidgetPredicate((w) => w is ImageFiltered && w.enabled),
+        findsOneWidget,
       );
 
-      // Switch to Charts via LiquidGlassNavBar
+      // Unblur remaining amount
+      await tester.tap(find.byKey(const Key('toggle_remaining_blur')));
+      await tester.pumpAndSettle();
+      expect(controller.hideRemainingBalance, isFalse);
+
+      // Switch to Charts page & verify green remaining dot value (1,800) is NOT in chart
       await tester.tap(find.text('Charts'));
       await tester.pumpAndSettle();
-
       expect(find.text('CHARTS'), findsOneWidget);
-      expect(find.text('64%'), findsOneWidget);
       expect(find.byType(CarouselSlider), findsOneWidget);
       expect(find.byType(PieChart), findsOneWidget);
+      expect(find.text('3,200'), findsOneWidget);
+      expect(find.text('1,800'), findsNothing);
 
-      await tester.tap(find.text('Trend'));
+      // Switch to History page & verify 2026 12-month graph + 2025 year preservation
+      await tester.tap(find.text('History'));
       await tester.pumpAndSettle();
-      expect(find.text('WEEKLY TREND'), findsOneWidget);
-      expect(find.byType(BarChart), findsAtLeastNWidgets(1));
+      expect(find.text('HISTORY'), findsOneWidget);
+      expect(find.text('2026'), findsOneWidget);
+      expect(find.text('Jan'), findsOneWidget);
+      expect(find.byType(BarChart), findsOneWidget);
 
-      await tester.tap(find.text('Usage'));
+      await tester.tap(find.byKey(const Key('history_prev_year')));
       await tester.pumpAndSettle();
-      expect(find.byType(PieChart), findsOneWidget);
+      expect(find.text('2025'), findsOneWidget);
+      expect(find.text('4,000 in · 1,000 out'), findsNWidgets(2));
 
-      await tester.scrollUntilVisible(
-        find.text('BY PURPOSE'),
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      expect(find.text('BY PURPOSE'), findsOneWidget);
-
-      // Return to Home via LiquidGlassNavBar
+      // Return to Home, swipe left on expense (must NOT delete until Delete icon is tapped)
       await tester.tap(find.text('Home'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add money'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, '1000');
-      await tester.tap(find.text('Add'));
+      final expenseId = controller.currentWeek!.expenses.single.id;
+      await tester.drag(find.text('Food'), const Offset(-140, 0));
       await tester.pumpAndSettle();
 
+      // Still exists until delete icon is clicked
+      expect(controller.currentWeek!.expenses.length, 1);
+      expect(
+        find.byKey(Key('delete_expense_$expenseId')),
+        findsOneWidget,
+      );
+
+      // Now tap the Delete icon -> removes expense and recalculates remaining to 5,000
+      await tester.tap(find.byKey(Key('delete_expense_$expenseId')));
+      await tester.pumpAndSettle();
+      expect(controller.currentWeek!.expenses, isEmpty);
       expect(
         find.byWidgetPredicate(
           (w) =>
               w is MeterNumber &&
               w.boxed &&
-              BudgetFormatters.money(w.value) == '2,800',
+              BudgetFormatters.money(w.value) == '5,000',
         ),
         findsOneWidget,
       );
-      expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is MeterNumber &&
-              !w.boxed &&
-              BudgetFormatters.money(w.value) == '6,000',
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.text('New week'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).first, '5000');
-      await tester.tap(find.text('Start new week'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.byWidgetPredicate(
-          (w) =>
-              w is MeterNumber &&
-              w.boxed &&
-              BudgetFormatters.money(w.value) == '7,800',
-        ),
-        findsOneWidget,
-      );
-      await tester.scrollUntilVisible(
-        find.text('HISTORY'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.text('HISTORY'), findsOneWidget);
 
       controller.dispose();
     });

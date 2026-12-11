@@ -211,21 +211,11 @@ class _WeekUsagePieSlide extends StatelessWidget {
                       : AppColors.secondaryBright,
                 ),
               ),
-              if (received > 0) ...[
+              if (received > 0 && spent > 0) ...[
                 const SizedBox(height: 12),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ChartLegendDot(
-                      color: AppColors.secondaryBright,
-                      label: BudgetFormatters.money(spent),
-                    ),
-                    const SizedBox(width: 14),
-                    _ChartLegendDot(
-                      color: AppColors.primary,
-                      label: BudgetFormatters.money(remaining),
-                    ),
-                  ],
+                _ChartLegendDot(
+                  color: AppColors.secondaryBright,
+                  label: BudgetFormatters.money(spent),
                 ),
               ],
             ],

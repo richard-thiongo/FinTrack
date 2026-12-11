@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/odometer_audio.dart';
 import '../utils/formatters.dart';
 
 /// Displays a monetary value with a mechanical meter-board (odometer) vertical
@@ -17,6 +18,7 @@ class MeterNumber extends StatelessWidget {
     this.tileSpacing = 5,
     this.tileRadius = 10,
     this.duration = const Duration(milliseconds: 1400),
+    this.playAudio = false,
   });
 
   final double value;
@@ -29,6 +31,7 @@ class MeterNumber extends StatelessWidget {
   final double tileSpacing;
   final double tileRadius;
   final Duration duration;
+  final bool playAudio;
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +64,7 @@ class MeterNumber extends StatelessWidget {
                     style: style,
                     height: slotHeight,
                     duration: duration,
+                    playAudio: playAudio,
                   )
                 : _StaticMeterChar(
                     key: slotKey,
@@ -105,12 +109,14 @@ class _RollingDigitDrum extends StatefulWidget {
     required this.style,
     required this.height,
     required this.duration,
+    required this.playAudio,
   });
 
   final int digit;
   final TextStyle style;
   final double height;
   final Duration duration;
+  final bool playAudio;
 
   @override
   State<_RollingDigitDrum> createState() => _RollingDigitDrumState();
@@ -118,11 +124,13 @@ class _RollingDigitDrum extends StatefulWidget {
 
 class _RollingDigitDrumState extends State<_RollingDigitDrum> {
   late double _previousDigit;
+  int _lastTickedStep = 0;
 
   @override
   void initState() {
     super.initState();
     _previousDigit = 0.0;
+    _lastTickedStep = 0;
   }
 
   @override
@@ -130,6 +138,7 @@ class _RollingDigitDrumState extends State<_RollingDigitDrum> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.digit != widget.digit) {
       _previousDigit = oldWidget.digit.toDouble();
+      _lastTickedStep = oldWidget.digit;
     }
   }
 
@@ -145,9 +154,15 @@ class _RollingDigitDrumState extends State<_RollingDigitDrum> {
       curve: Curves.easeInOutCubic,
       onEnd: () {
         _previousDigit = target;
+        _lastTickedStep = widget.digit;
       },
       builder: (context, animatedDigit, _) {
         final double clamped = animatedDigit.clamp(0.0, 9.0);
+        final int step = clamped.round();
+        if (widget.playAudio && step != _lastTickedStep) {
+          _lastTickedStep = step;
+          OdometerAudioPlayer.instance.playTick();
+        }
         return SizedBox(
           width: charWidth,
           height: widget.height,

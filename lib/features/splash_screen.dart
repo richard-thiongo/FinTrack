@@ -12,9 +12,14 @@ import '../theme/app_theme.dart';
 /// 3. `"FinTrack"` types out character-by-character in calligraphic script
 ///    with a blinking cursor before fading into the main shell.
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key, required this.controller});
+  const SplashScreen({
+    super.key,
+    required this.controller,
+    this.nextRoute = AppRoutes.lock,
+  });
 
   final BudgetController controller;
+  final String nextRoute;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -97,7 +102,7 @@ class _SplashScreenState extends State<SplashScreen>
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
     _controller.stop();
-    context.go(AppRoutes.home);
+    context.go(widget.nextRoute);
   }
 
   String _computeTypedText(double progress) {

@@ -18,9 +18,42 @@ class BudgetController extends ChangeNotifier {
   BudgetState get state => _state;
   BudgetWeek? get currentWeek => _state.currentWeek;
   List<BudgetWeek> get pastWeeks => _state.pastWeeks;
+  bool get hideRemainingBalance => _state.hideRemainingBalance;
   bool get isLoading => _isLoading;
   bool get hasActiveWeek => _state.currentWeek != null;
   DateTime get now => _clock();
+
+  /// Returns all distinct years across archived and active weeks, newest first.
+  List<int> get availableYears {
+    final Set<int> years = <int>{_clock().year};
+    if (_state.currentWeek != null) {
+      years.add(_state.currentWeek!.startedAt.year);
+    }
+    for (final wk in _state.pastWeeks) {
+      years.add(wk.startedAt.year);
+    }
+    final sorted = years.toList()..sort((a, b) => b.compareTo(a));
+    return sorted;
+  }
+
+  /// Returns all weeks (past + current) belonging to [year], chronological
+  /// (oldest first) for charting across all 12 months.
+  List<BudgetWeek> weeksForYear(int year) {
+    final list = <BudgetWeek>[
+      ..._state.pastWeeks.where((w) => w.startedAt.year == year),
+      if (_state.currentWeek != null &&
+          _state.currentWeek!.startedAt.year == year)
+        _state.currentWeek!,
+    ];
+    list.sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    return list;
+  }
+
+  Future<void> toggleRemainingVisibility() async {
+    await _commit(
+      _state.copyWith(hideRemainingBalance: !_state.hideRemainingBalance),
+    );
+  }
 
   Future<void> init() async {
     _isLoading = true;

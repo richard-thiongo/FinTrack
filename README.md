@@ -6,6 +6,8 @@
 ![fl_chart](https://img.shields.io/badge/fl__chart-1.3.2-3DCA10?style=for-the-badge)
 ![carousel_slider](https://img.shields.io/badge/carousel__slider-5.1.2-9D10CA?style=for-the-badge)
 ![SharedPreferences](https://img.shields.io/badge/SharedPreferences-2.5.6-2E7D32?style=for-the-badge)
+![local_auth](https://img.shields.io/badge/local__auth-3.0.2-3DCA10?style=for-the-badge)
+![audioplayers](https://img.shields.io/badge/audioplayers-6.8.1-9D10CA?style=for-the-badge)
 ![Intl](https://img.shields.io/badge/intl-0.20.2-455A64?style=for-the-badge)
 ![Offline First](https://img.shields.io/badge/Storage-100%25%20Offline-071A02?style=for-the-badge)
 
@@ -27,22 +29,24 @@ An offline-first Flutter mobile application for weekly budget tracking. Register
 
 ## Features & UI Highlights
 
-- **Animated Splash Screen (`SplashScreen`)**:
-  - Opens on a black background with the centered `app_logo.png` spinning two full rotations.
-  - Fills the screen from the center with the primary color (`#3DCA10`), then types out **FinTrack** in the bundled offline `Calligraphic` font (`Gabriola.ttf`) alongside a blinking cursor before fading into `/home`.
-- **Rolling Meter-Board Numbers (`MeterNumber`)**:
-  - `Left`, `Received`, `Spent`, and `Today` readouts animate smoothly through vertical `0–9` rolling drums (`1400ms`, `Curves.easeInOutCubic`).
-  - Each character of the hero **Left** amount sits in its own borderless black-opacity tile.
+- **Animated Splash Screen (`SplashScreen`) & System Fingerprint Gate (`BiometricGateScreen`)**:
+  - Opens on a black background with the centered `app_logo.png` spinning two full turns, fills the screen with `#3DCA10`, and types out **FinTrack** in the bundled offline `Calligraphic` font (`Gabriola.ttf`) with a blinking cursor.
+  - Prompts for system fingerprint / device unlock via `local_auth` before entering `/home`.
+- **Rolling Meter-Board Numbers (`MeterNumber`) + Odometer Audio**:
+  - `Left`, `Received`, `Spent`, and `Today` readouts animate smoothly through vertical `0–9` rolling drums (`1400ms`, `Curves.easeInOutCubic`), accompanied by synced mechanical tick audio (`assets/audio/odometer_tick.mp3` via `audioplayers`, with a mute toggle in the header).
+  - Each character of the hero **Left** amount sits in its own borderless black-opacity tile and can be blurred/unblurred via the eye icon.
 - **Home Page (`WeeklyBudgetPage`)**:
   - Borderless layout over `main_bg.jpg` with a flat dark `#3DCA10`-hue opacity overlay (`AppColors.bgOverlay`).
-  - Displays the hero remaining balance, received/spent/today metrics, expandable income entries, **Today** and **Earlier** expense lists, **History** of past weeks, and a dark circular **`+`** action button on the right side.
+  - Displays the hero remaining balance with privacy blur toggle, received/spent/today metrics, expandable income entries, **Today** and **Earlier** expense lists (swipe left to reveal the Delete icon and tap to confirm deletion), and a dark circular **`+`** action button on the right side.
 - **Charts Page (`ChartsPage`)**:
   - Powered by **`fl_chart`** and **`carousel_slider`**:
     - **Carousel Slide 1 (`Usage`)**: Large current-week donut (`PieChart`) showing spent vs. left.
     - **Carousel Slide 2 (`Trend`)**: Weekly spend vs. budget (`BarChart`) across up to 6 weeks.
     - **Below Carousel**: Full-width **By Purpose** `BarChart` with category totals and a **By Day** breakdown.
+- **History Page (`HistoryPage`)**:
+  - Dedicated 12-month (`Jan–Dec`) weekly spending `BarChart` per year with a year switcher (`< 2026 >`) that preserves all past years without deletion, plus an expandable week list below.
 - **Floating Liquid Glass Navigation (`LiquidGlassNavBar`)**:
-  - Borderless, blurred (`BackdropFilter`) primary-hue pill floating over the bottom of the screen, with a morphing liquid droplet indicator that glides between **Home** and **Charts** on tap or swipe.
+  - Borderless, blurred (`BackdropFilter`) primary-hue pill floating over the bottom of the screen, with a morphing liquid droplet indicator that glides between **Home**, **Charts**, and **History** on tap or swipe.
 - **100% Offline Storage (`BudgetStorage`)**:
   - All active and archived weeks persist locally on-device as JSON via `shared_preferences`.
 
@@ -55,8 +59,9 @@ An offline-first Flutter mobile application for weekly budget tracking. Register
 | **Primary Color** | `#3DCA10` | Balance accents, splash fill, glass nav hue, remaining slice, action highlights |
 | **Secondary Color** | `#9D10CA` | Spent chart arcs/bars, `New week` pill, purpose highlights, liquid accents |
 | **Background Photo** | `assets/images/main_bg.jpg` | Full-bleed backdrop under a flat dark `#3DCA10`-hue opacity overlay |
-| **Splash & App Logo** | `assets/images/app_logo.png` | Cropped transparent logo used in splash & background-free launcher icons |
-| **Calligraphic Font** | `assets/fonts/Gabriola.ttf` | Offline bundled script font for the splash wordmark |
+| **Splash & App Logo** | `assets/images/app_logo.png` | Cropped transparent logo used in splash, lock screen & background-free launcher icons |
+| **Odometer Audio** | `assets/audio/odometer_tick.mp3` | Mechanical tick sound synced to rolling meter digit steps |
+| **Calligraphic Font** | `assets/fonts/Gabriola.ttf` | Offline bundled script font for the splash & lock screen wordmark |
 
 Launcher icons are configured without a colored background across Android (`ic_launcher.png` / adaptive foreground), iOS, macOS, Web, and Windows, with the app display name set to **FinTrack**.
 
@@ -69,16 +74,20 @@ lib/
 ├── main.dart                          # App entrypoint & MaterialApp.router configuration
 ├── core/
 │   └── router/
-│       └── app_router.dart            # GoRouter routes ('/', /home, /charts) & liquid glass shell
+│       └── app_router.dart            # GoRouter routes ('/', /lock, /home, /charts, /history)
 ├── features/
+│   ├── biometric_gate_screen.dart     # System fingerprint unlock screen
 │   └── splash_screen.dart             # Black-to-primary spin + calligraphic typing splash screen
 ├── models/
 │   └── budget_models.dart             # ExpenseEntry, IncomeEntry, BudgetWeek, BudgetState, summaries
 ├── screens/
-│   ├── weekly_budget_page.dart        # Home page: hero meter, metrics, expenses, history, side FAB
-│   └── charts_page.dart               # Charts page: carousel charts, purpose bar chart, daily totals
+│   ├── weekly_budget_page.dart        # Home page: blurred/meter hero, swipe-reveal delete, side FAB
+│   ├── charts_page.dart               # Charts page: carousel charts, purpose bar chart, daily totals
+│   └── history_page.dart              # History page: 12-month weekly spend graph & multi-year archive
 ├── services/
-│   └── budget_storage.dart            # Offline JSON persistence via SharedPreferences
+│   ├── biometric_auth.dart            # LocalAuthentication wrapper for system fingerprint unlock
+│   ├── budget_storage.dart            # Offline JSON persistence via SharedPreferences
+│   └── odometer_audio.dart            # Low-latency tick audio pool for rolling meter digits
 ├── state/
 │   └── budget_controller.dart         # ChangeNotifier state & automatic balance recalculation
 ├── theme/

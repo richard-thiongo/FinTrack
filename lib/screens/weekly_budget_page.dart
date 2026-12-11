@@ -1,14 +1,17 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/budget_models.dart';
+import '../services/odometer_audio.dart';
 import '../state/budget_controller.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
 import '../widgets/budget_sheets.dart';
 import '../widgets/meter_number.dart';
 
-/// Single scrollable page with clear typography hierarchy, generous spacing,
-/// minimal text, zero navigation, and no boxed containers.
+/// Home page: hero rolling meter-board balance with privacy blur toggle,
+/// metrics strip, expandable income entries, swipe-to-reveal delete expense
+/// rows, and side circular `+` add-expense button.
 class WeeklyBudgetPage extends StatefulWidget {
   const WeeklyBudgetPage({super.key, required this.controller});
 
@@ -21,8 +24,8 @@ class WeeklyBudgetPage extends StatefulWidget {
 class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
   final TextEditingController _firstWeekController = TextEditingController();
   bool _showIncomeBreakdown = false;
-  final Set<String> _expandedPastWeekIds = <String>{};
   String? _firstWeekError;
+  String? _openSwipeExpenseId;
 
   @override
   void dispose() {
@@ -49,7 +52,6 @@ class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
       builder: (context, _) {
         final controller = widget.controller;
         final week = controller.currentWeek;
-        final pastWeeks = controller.pastWeeks;
 
         return Scaffold(
           backgroundColor: Colors.transparent,
@@ -90,12 +92,6 @@ class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
                                   _buildHairline(),
                                   const SizedBox(height: 26),
                                   _buildExpensesSection(context, week),
-                                ],
-                                if (pastWeeks.isNotEmpty) ...[
-                                  const SizedBox(height: 34),
-                                  _buildHairline(),
-                                  const SizedBox(height: 30),
-                                  _buildPastWeeksSection(context, pastWeeks),
                                 ],
                               ]),
                             ),
@@ -146,6 +142,23 @@ class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
                 ),
               ],
             ],
+          ),
+        ),
+        IconButton(
+          key: const Key('toggle_audio_mute'),
+          tooltip: OdometerAudioPlayer.instance.isMuted
+              ? 'Unmute meter sound'
+              : 'Mute meter sound',
+          visualDensity: VisualDensity.compact,
+          onPressed: () {
+            setState(() => OdometerAudioPlayer.instance.toggleMuted());
+          },
+          icon: Icon(
+            OdometerAudioPlayer.instance.isMuted
+                ? Icons.volume_off_outlined
+                : Icons.volume_up_outlined,
+            size: 18,
+            color: AppColors.textMuted,
           ),
         ),
         if (week != null)
@@ -249,7 +262,26 @@ class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
 
   Widget _buildHeroBalance(BuildContext context, BudgetWeek week) {
     final bool isOver = week.isOverBudget;
+    final bool isHidden = widget.controller.hideRemainingBalance;
     final double todaySpent = week.spentToday(widget.controller.now);
+
+    final Widget meterWidget = MeterNumber(
+      value: isOver ? week.remaining.abs() : week.remaining,
+      boxed: true,
+      playAudio: true,
+      tileColor: Colors.black.withValues(alpha: 0.46),
+      tileHeight: 66,
+      digitTileWidth: 42,
+      symbolTileWidth: 20,
+      tileSpacing: 5,
+      tileRadius: 10,
+      style: TextStyle(
+        fontSize: 44,
+        fontWeight: FontWeight.w800,
+        color: isOver ? AppColors.danger : AppColors.textPrimary,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -264,6 +296,22 @@ class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.6,
                 color: isOver ? AppColors.danger : AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              key: const Key('toggle_remaining_blur'),
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.controller.toggleRemainingVisibility,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Icon(
+                  isHidden
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 17,
+                  color: AppColors.textSecondary,
+                ),
               ),
             ),
             const Spacer(),
@@ -300,20 +348,15 @@ class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
           ],
         ),
         const SizedBox(height: 10),
-        MeterNumber(
-          value: isOver ? week.remaining.abs() : week.remaining,
-          boxed: true,
-          tileColor: Colors.black.withValues(alpha: 0.46),
-          tileHeight: 66,
-          digitTileWidth: 42,
-          symbolTileWidth: 20,
-          tileSpacing: 5,
-          tileRadius: 10,
-          style: TextStyle(
-            fontSize: 44,
-            fontWeight: FontWeight.w800,
-            color: isOver ? AppColors.danger : AppColors.textPrimary,
-            fontFeatures: const [FontFeature.tabularFigures()],
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: isHidden ? widget.controller.toggleRemainingVisibility : null,
+          child: ClipRect(
+            child: ImageFiltered(
+              enabled: isHidden,
+              imageFilter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: meterWidget,
+            ),
           ),
         ),
         const SizedBox(height: 22),
@@ -527,270 +570,33 @@ class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
   }
 
   Widget _buildExpenseRow(BuildContext context, ExpenseEntry entry) {
-    return Dismissible(
+    final bool isOpen = _openSwipeExpenseId == entry.id;
+    return _SwipeableExpenseRow(
       key: ValueKey<String>(entry.id),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 16),
-        color: AppColors.danger.withValues(alpha: 0.25),
-        child: const Icon(
-          Icons.delete_outline_rounded,
-          color: AppColors.danger,
-        ),
-      ),
-      onDismissed: (_) => widget.controller.deleteExpense(entry.id),
-      child: InkWell(
-        onTap: () => showExpenseSheet(
+      entry: entry,
+      now: widget.controller.now,
+      isOpen: isOpen,
+      onOpenChanged: (open) {
+        setState(() {
+          _openSwipeExpenseId = open ? entry.id : null;
+        });
+      },
+      onTapRow: () {
+        if (isOpen) {
+          setState(() => _openSwipeExpenseId = null);
+          return;
+        }
+        showExpenseSheet(
           context,
           controller: widget.controller,
           existing: entry,
-        ),
-        splashColor: AppColors.primary.withValues(alpha: 0.14),
-        highlightColor: AppColors.primary.withValues(alpha: 0.08),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Row(
-                children: [
-                  Icon(
-                    ExpensePurposes.iconFor(entry.purpose),
-                    size: 20,
-                    color: AppColors.secondaryBright,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          entry.purpose,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          BudgetFormatters.dateTime(
-                            entry.createdAt,
-                            now: widget.controller.now,
-                          ),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    '-${BudgetFormatters.money(entry.amount)}',
-                    style: const TextStyle(
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: AppColors.textMuted,
-                  ),
-                ],
-              ),
-            ),
-            _buildHairline(opacity: 0.14),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPastWeeksSection(
-    BuildContext context,
-    List<BudgetWeek> pastWeeks,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Text(
-              'HISTORY',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-                color: AppColors.textMuted,
-              ),
-            ),
-            const Spacer(),
-            Text(
-              '${pastWeeks.length}',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textMuted,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        ...pastWeeks.map((wk) {
-          final isExpanded = _expandedPastWeekIds.contains(wk.id);
-          final leftover = wk.remaining;
-          return Column(
-            children: [
-              InkWell(
-                onTap: () {
-                  setState(() {
-                    if (isExpanded) {
-                      _expandedPastWeekIds.remove(wk.id);
-                    } else {
-                      _expandedPastWeekIds.add(wk.id);
-                    }
-                  });
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              BudgetFormatters.weekRange(
-                                wk.startedAt,
-                                wk.endedAt,
-                              ),
-                              style: const TextStyle(
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              '${BudgetFormatters.money(wk.totalReceived)} in · ${BudgetFormatters.money(wk.totalSpent)} out',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            BudgetFormatters.money(leftover),
-                            style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              color: leftover < 0
-                                  ? AppColors.danger
-                                  : AppColors.primary,
-                            ),
-                          ),
-                          const Text(
-                            'left',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        isExpanded
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        color: AppColors.textMuted,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                child: !isExpanded
-                    ? const SizedBox.shrink()
-                    : Padding(
-                        padding: const EdgeInsets.only(left: 8, bottom: 14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (wk.purposeSummaries.isNotEmpty) ...[
-                              Wrap(
-                                spacing: 14,
-                                runSpacing: 6,
-                                children: wk.purposeSummaries.map((p) {
-                                  return Text(
-                                    '${p.purpose}: ${BudgetFormatters.money(p.total)}',
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  );
-                                }).toList(),
-                              ),
-                              const SizedBox(height: 8),
-                            ],
-                            if (wk.expenses.isEmpty)
-                              const Text(
-                                'No expenses',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: AppColors.textMuted,
-                                ),
-                              )
-                            else
-                              ...wk.expensesNewestFirst.map(
-                                (exp) => Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          '${exp.purpose} · ${BudgetFormatters.dateTime(exp.createdAt, now: widget.controller.now)}',
-                                          style: const TextStyle(
-                                            fontSize: 12.5,
-                                            color: AppColors.textMuted,
-                                          ),
-                                        ),
-                                      ),
-                                      Text(
-                                        '-${BudgetFormatters.money(exp.amount)}',
-                                        style: const TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w600,
-                                          color: AppColors.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-              ),
-              _buildHairline(opacity: 0.14),
-            ],
-          );
-        }),
-      ],
+        );
+      },
+      onTapDelete: () {
+        setState(() => _openSwipeExpenseId = null);
+        widget.controller.deleteExpense(entry.id);
+      },
+      divider: _buildHairline(opacity: 0.14),
     );
   }
 
@@ -830,6 +636,182 @@ class _WeeklyBudgetPageState extends State<WeeklyBudgetPage> {
         opacity: opacity,
         saturation: 0.60,
         lightness: 0.65,
+      ),
+    );
+  }
+}
+
+/// Swipe-left reveals a Delete icon button; the expense is only deleted when
+/// the user explicitly taps the revealed Delete icon.
+class _SwipeableExpenseRow extends StatefulWidget {
+  const _SwipeableExpenseRow({
+    super.key,
+    required this.entry,
+    required this.now,
+    required this.isOpen,
+    required this.onOpenChanged,
+    required this.onTapRow,
+    required this.onTapDelete,
+    required this.divider,
+  });
+
+  final ExpenseEntry entry;
+  final DateTime now;
+  final bool isOpen;
+  final ValueChanged<bool> onOpenChanged;
+  final VoidCallback onTapRow;
+  final VoidCallback onTapDelete;
+  final Widget divider;
+
+  @override
+  State<_SwipeableExpenseRow> createState() => _SwipeableExpenseRowState();
+}
+
+class _SwipeableExpenseRowState extends State<_SwipeableExpenseRow> {
+  static const double _actionWidth = 68.0;
+  double _dragOffset = 0.0;
+  bool _dragging = false;
+
+  @override
+  void didUpdateWidget(covariant _SwipeableExpenseRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_dragging && oldWidget.isOpen != widget.isOpen) {
+      _dragOffset = widget.isOpen ? -_actionWidth : 0.0;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double currentOffset = _dragging
+        ? _dragOffset
+        : (widget.isOpen ? -_actionWidth : 0.0);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (_) {
+        _dragging = true;
+        _dragOffset = widget.isOpen ? -_actionWidth : 0.0;
+      },
+      onHorizontalDragUpdate: (details) {
+        setState(() {
+          _dragOffset = (_dragOffset + details.delta.dx).clamp(
+            -_actionWidth,
+            0.0,
+          );
+        });
+      },
+      onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0.0;
+        final shouldOpen = velocity < -200 || _dragOffset < -_actionWidth * 0.42;
+        setState(() {
+          _dragging = false;
+          _dragOffset = shouldOpen ? -_actionWidth : 0.0;
+        });
+        widget.onOpenChanged(shouldOpen);
+      },
+      child: Column(
+        children: [
+          Stack(
+            alignment: Alignment.centerRight,
+            children: [
+              // Revealed Delete icon on the right side (only visible & tappable when swiped)
+              Positioned.fill(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: IgnorePointer(
+                    ignoring: !widget.isOpen,
+                    child: Opacity(
+                      opacity: (-currentOffset / _actionWidth).clamp(0.0, 1.0),
+                      child: SizedBox(
+                        width: _actionWidth,
+                        child: Center(
+                          child: IconButton(
+                            key: Key('delete_expense_${widget.entry.id}'),
+                            tooltip: 'Delete expense',
+                            onPressed: widget.onTapDelete,
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              color: AppColors.danger,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Foreground expense row sliding smoothly
+              AnimatedContainer(
+                duration: _dragging
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                transform: Matrix4.translationValues(currentOffset, 0, 0),
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: widget.onTapRow,
+                  splashColor: AppColors.primary.withValues(alpha: 0.14),
+                  highlightColor: AppColors.primary.withValues(alpha: 0.08),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      children: [
+                        Icon(
+                          ExpensePurposes.iconFor(widget.entry.purpose),
+                          size: 20,
+                          color: AppColors.secondaryBright,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.entry.purpose,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                BudgetFormatters.dateTime(
+                                  widget.entry.createdAt,
+                                  now: widget.now,
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          '-${BudgetFormatters.money(widget.entry.amount)}',
+                          style: const TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: AppColors.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          widget.divider,
+        ],
       ),
     );
   }

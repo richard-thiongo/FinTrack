@@ -312,25 +312,30 @@ class BudgetState {
   const BudgetState({
     this.currentWeek,
     this.pastWeeks = const <BudgetWeek>[],
+    this.hideRemainingBalance = false,
   });
 
   final BudgetWeek? currentWeek;
   final List<BudgetWeek> pastWeeks;
+  final bool hideRemainingBalance;
 
   BudgetState copyWith({
     BudgetWeek? currentWeek,
     bool clearCurrentWeek = false,
     List<BudgetWeek>? pastWeeks,
+    bool? hideRemainingBalance,
   }) {
     return BudgetState(
       currentWeek: clearCurrentWeek ? null : (currentWeek ?? this.currentWeek),
       pastWeeks: pastWeeks ?? this.pastWeeks,
+      hideRemainingBalance: hideRemainingBalance ?? this.hideRemainingBalance,
     );
   }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'currentWeek': currentWeek?.toJson(),
     'pastWeeks': pastWeeks.map((w) => w.toJson()).toList(),
+    'hideRemainingBalance': hideRemainingBalance,
   };
 
   factory BudgetState.fromJson(Map<String, dynamic> json) {
@@ -342,6 +347,7 @@ class BudgetState {
       pastWeeks: rawPast
           .map((item) => BudgetWeek.fromJson(item as Map<String, dynamic>))
           .toList(),
+      hideRemainingBalance: json['hideRemainingBalance'] as bool? ?? false,
     );
   }
 }

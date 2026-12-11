@@ -44,11 +44,11 @@ class LiquidGlassNavBar extends StatelessWidget {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(44, 0, 44, 14),
+        padding: const EdgeInsets.fromLTRB(26, 0, 26, 14),
         child: Center(
           heightFactor: 1.0,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 280),
+            constraints: const BoxConstraints(maxWidth: 340),
             child: Container(
               height: 68,
               decoration: BoxDecoration(
